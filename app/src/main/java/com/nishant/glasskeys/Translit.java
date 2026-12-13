@@ -14,6 +14,13 @@ public class Translit {
 
     // ------------------------------------------------------------------ common words (roman -> Hindi)
     private static final Map<String, String> COMMON = new HashMap<>();
+    /** The plain roman spellings in the common-word list (for English mode to accept Hinglish). */
+    static java.util.Set<String> romanWords() {
+        java.util.Set<String> s = new java.util.HashSet<>();
+        for (String r : COMMON.keySet()) if (r.matches("[a-z]{2,}")) s.add(r);
+        return s;
+    }
+
     private static void w(String dev, String... romans) { for (String r : romans) if (!COMMON.containsKey(r)) COMMON.put(r, dev); }
     static {
         w("है", "hai", "he"); w("हैं", "hain", "hai'n", "hein"); w("मैं", "main", "mai", "mein'"); w("में", "mein", "me", "mei");

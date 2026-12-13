@@ -332,10 +332,10 @@ public class SettingsActivity extends Activity {
         }
         look.addView(toggle("Liquid droplet preview when a key is pressed", "keypopup", true));
         look.addView(toggle("Liquid motion: flowing background, light that follows your finger, springy keys", "ripple", true));
-        look.addView(label("Key height"));
+        look.addView(label("Key height (or tap ⤢ in the keyboard's toolbar and drag)"));
         SeekBar sb = new SeekBar(this);
-        sb.setMax(24);
-        sb.setProgress(Math.max(0, Math.min(24, prefs.keyHeightDp() - 40)));
+        sb.setMax(30);
+        sb.setProgress(Math.max(0, Math.min(30, prefs.keyHeightDp() - 40)));
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int v, boolean f) { prefs.setInt("keyheight", 40 + v); }
             @Override public void onStartTrackingTouch(SeekBar s) { }
@@ -375,6 +375,10 @@ public class SettingsActivity extends Activity {
         typing.addView(toggle("Capitalise the first letter of sentences", "autocaps", true));
         typing.addView(toggle("Double-tap space for a full stop", "dblspace", true));
         typing.addView(toggle("Always-visible number row", "numrow", false));
+        typing.addView(toggle("English + Hinglish together: words like kal, theek, bhejdo, chahiye are understood in English mode — never \"corrected\", and they get suggestions and swipe", "mixhinglish", true));
+        typing.addView(label("Hold a key this long for its accents and numbers (longer = fewer accidental ones)"));
+        typing.addView(choice(new String[]{"Short", "Normal", "Long", "Very long"}, new String[]{"250", "330", "450", "600"},
+                String.valueOf(prefs.integer("longpress", 330)), v -> prefs.setInt("longpress", Integer.parseInt(v))));
         typing.addView(toggle("Comma key next to the space bar (hold it for ! ? ; : and quotes)", "commakey", true));
         typing.addView(toggle("Learn words I type (off = always incognito)", "learn", true));
         Switch names = toggle("Suggest names from my contacts (read on this phone only, never shared)", "contactnames", false);

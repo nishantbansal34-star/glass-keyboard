@@ -80,7 +80,19 @@ public class Dictionary {
         noCorrect = prefs.noCorrect();
         loadUserWords();
         final Context app = ctx.getApplicationContext();
+        appCtx = app;
         new Thread(() -> load(app)).start();
+    }
+
+    private Context appCtx;
+    /** English mode also knows Hinglish ("kal", "theek", "bhejdo"): on by default. */
+    private boolean mixHinglish = true;
+
+    /** Turns Hinglish-in-English on/off; reloads the word list in the background when it changes. */
+    public void setMixHinglish(boolean on) {
+        if (on == mixHinglish || appCtx == null) return;
+        mixHinglish = on;
+        new Thread(() -> load(appCtx)).start();
     }
 
     private void load(Context ctx) {
@@ -96,6 +108,13 @@ public class Dictionary {
                 if (old == null || old < f) m.put(w, f);
             }
         } catch (Exception ignored) { }
+        if (mixHinglish) {
+            // just below everyday English (zipf ~4.7): known, completable, swipeable — but "the" still beats "thi"
+            for (String h : HinglishWords.all()) {
+                Integer old = m.get(h);
+                if (old == null || old < 470) m.put(h, 470);
+            }
+        }
         String[] w = m.keySet().toArray(new String[0]);
         Arrays.sort(w);
         int[] fr = new int[w.length];
@@ -469,6 +488,40 @@ public class Dictionary {
     }
 
     public List<String> predict(String prev) { return predict(null, prev); }
+
+    /**
+     * Every word the model expects after (prev2, prev), scored on the same scale as prefixZipf:
+     * log10(chance) + 9, so "thank" -> "you" (~60%) scores ~8.8, above even "the" (7.5).
+     * Your own word pairs add a little. Used to read taps near a key edge in context.
+     */
+    public Map<String, Float> contextNext(String prev2, String prev) {
+        Map<String, Float> out = new HashMap<>();
+        String p1 = (prev == null || prev.isEmpty()) ? START : prev.toLowerCase();
+        String p2 = prev2 == null ? (p1.equals(START) ? null : START) : prev2.toLowerCase();
+        java.util.Set<String> cand = new java.util.HashSet<>();
+        LangModel.Next b = lm.bi.get(p1);
+        if (b != null) java.util.Collections.addAll(cand, b.w);
+        if (p2 != null) { LangModel.Next t = lm.tri.get(p2 + " " + p1); if (t != null) java.util.Collections.addAll(cand, t.w); }
+        String pre = p1 + " ";
+        for (String k : bigrams.keySet()) if (k.startsWith(pre)) cand.add(k.substring(pre.length()));
+        for (String w : cand) {
+            if (w.isEmpty() || !Character.isLetter(w.charAt(0))) continue;
+            double pb = lm.prob(p2, p1, w);
+            float z = pb > 0 ? (float) (Math.log10(pb) + 9) : 3.5f;
+            Integer ub = bigrams.get(p1 + " " + w);
+            if (ub != null) z += 0.35f * (float) Math.log(1 + ub);
+            out.put(w, z);
+        }
+        return out;
+    }
+
+    /** prefixZipf, but also counting words that are likely right here (see contextNext). */
+    public float prefixZipf(String prefix, Map<String, Float> ctx) {
+        float z = prefixZipf(prefix);
+        if (ctx != null) for (Map.Entry<String, Float> e : ctx.entrySet())
+            if (e.getKey().startsWith(prefix) && e.getValue() - 0.3f > z) z = e.getValue() - 0.3f;
+        return z;
+    }
 
     /**
      * Next-word predictions: the built-in conversation model ("thank you" -> "for", "let me" -> "know")

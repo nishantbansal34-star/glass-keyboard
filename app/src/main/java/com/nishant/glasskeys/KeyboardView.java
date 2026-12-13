@@ -39,6 +39,8 @@ public class KeyboardView extends View {
         void onGlidePreview(List<String> words);
         /** The word being typed (lowercase), or null when letters shouldn't be guessed (passwords, URLs, Hindi…). */
         String typingPrefix();
+        /** Resize mode: the finger moved dy pixels (up = negative = taller keys). */
+        void onResizeDrag(float dy);
         /** See Dictionary.prefixZipf. */
         float prefixZipf(String prefix);
     }
@@ -192,6 +194,39 @@ public class KeyboardView extends View {
     private long rippleStart = -1;
     /** Android's "Remove animations" is on: no scaling/moving, colour feedback only. */
     public boolean reducedMotion;
+    /** How long to hold a key for its accents / number (settings: short … very long). */
+    public int longPressMs = 330;
+
+    // ---- resize mode: drag anywhere on the keys to make them taller / shorter
+    private boolean resizing;
+    private float resizeStartY, resizeLastY;
+    private boolean resizeMoved;
+
+    public void startResize() { resizing = true; invalidateAll(); }
+
+    private void drawResize(Canvas c) {
+        if (!resizing) return;
+        tpPaint.setStyle(Paint.Style.FILL);
+        tpPaint.setColor(theme.dark ? 0x99000000 : 0x99FFFFFF);
+        c.drawRect(0, 0, getWidth(), getHeight(), tpPaint);
+        float cx = getWidth() / 2f, cy = getHeight() / 2f;
+        tpPaint.setColor(theme.dark ? 0xE6FFFFFF : 0xE61C1C1E);
+        // a small up/down grip
+        tpPaint.setStrokeWidth(2.5f * dp);
+        tpPaint.setStyle(Paint.Style.STROKE);
+        tpPaint.setStrokeCap(Paint.Cap.ROUND);
+        c.drawLine(cx - 9 * dp, cy - 30 * dp, cx, cy - 39 * dp, tpPaint);
+        c.drawLine(cx, cy - 39 * dp, cx + 9 * dp, cy - 30 * dp, tpPaint);
+        c.drawLine(cx - 9 * dp, cy + 30 * dp, cx, cy + 39 * dp, tpPaint);
+        c.drawLine(cx, cy + 39 * dp, cx + 9 * dp, cy + 30 * dp, tpPaint);
+        tpPaint.setStyle(Paint.Style.FILL);
+        tpPaint.setTextAlign(Paint.Align.CENTER);
+        tpPaint.setTextSize(16 * dp);
+        c.drawText("Drag up or down to resize", cx, cy + 2 * dp, tpPaint);
+        tpPaint.setTextSize(12.5f * dp);
+        tpPaint.setColor(theme.dark ? 0x99FFFFFF : 0x991C1C1E);
+        c.drawText("Tap when it feels right", cx, cy + 20 * dp, tpPaint);
+    }
 
     private int repeatCount;
 
@@ -710,6 +745,7 @@ public class KeyboardView extends View {
         }
 
         drawTrackpad(c);
+        drawResize(c);
         // droplet previews animate on the overlay by themselves (no full keyboard redraws)
         boolean trailAlive = gn > 0 && (gliding || glideEnd >= 0);
         if (overlay != null && (!drops.isEmpty() || popupPtr != null || trailAlive)) overlay.invalidate();
@@ -1051,6 +1087,20 @@ public class KeyboardView extends View {
     public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
         int idx = e.getActionIndex();
+        if (resizing) {
+            float ry = e.getRawY();
+            if (action == MotionEvent.ACTION_DOWN) { resizeStartY = ry; resizeLastY = ry; resizeMoved = false; }
+            else if (action == MotionEvent.ACTION_MOVE) {
+                if (Math.abs(ry - resizeStartY) > 6 * dp) resizeMoved = true;
+                listener.onResizeDrag(ry - resizeLastY);   // raw Y: the view itself moves while resizing
+                resizeLastY = ry;
+            } else if (action == MotionEvent.ACTION_UP && !resizeMoved) {
+                resizing = false;
+                listener.feedback(true);
+                invalidateAll();
+            } else if (action == MotionEvent.ACTION_CANCEL) { resizing = false; invalidateAll(); }
+            return true;
+        }
         switch (action) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
@@ -1099,7 +1149,7 @@ public class KeyboardView extends View {
                     handleShiftDown();
                 } else if (k.popups != null || k.hint != null || k.code == Key.SPACE || k.code == Key.LANG) {
                     longPressTarget = p;
-                    h.postDelayed(longPress, k.code == Key.SPACE || k.code == Key.LANG ? 500 : 330);
+                    h.postDelayed(longPress, k.code == Key.SPACE || k.code == Key.LANG ? Math.max(500, longPressMs + 150) : longPressMs);
                 }
                 invalidateAll();
                 return true;
@@ -1174,7 +1224,7 @@ public class KeyboardView extends View {
                             pressOf(k).target = 1f;
                             startDrop(k);
                             h.removeCallbacks(longPress);
-                            if (k.popups != null || k.hint != null) { longPressTarget = p; h.postDelayed(longPress, 330); }
+                            if (k.popups != null || k.hint != null) { longPressTarget = p; h.postDelayed(longPress, longPressMs); }
                             invalidateAll();
                         }
                     }

@@ -449,6 +449,7 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
     private void applySettings() {
         loadContactNames();
         if (keyboard != null) keyboard.trackpadEnabled = prefs.bool("trackpad", true);
+        if (keyboard != null) keyboard.longPressMs = prefs.integer("longpress", 330);
         if (prefs.bool("swipereset", false) && keyboard != null && keyboard.decoder != null) {
             keyboard.decoder.resetOffsets();
             TapModel.reset();
@@ -460,6 +461,7 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         keyboard.configure(theme, prefs.numberRow(), prefs.oneHanded(), prefs.keyPopup(), prefs.glassRipple());
         keyboard.capsLabels = prefs.capsLabels();
         lang = prefs.lang();
+        dict.setMixHinglish(prefs.bool("mixhinglish", true));
         hiPicks = prefs.hiPicks();
         boolean showLang = prefs.bool("hindi", true), stop = lang == 2, comma = prefs.bool("commakey", true);
         if (showLang != Layouts.showLang || stop != Layouts.hindiStop || comma != Layouts.showComma) {
@@ -735,6 +737,24 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
     }
 
     @Override
+    public void onResizeDrag(float dy) {
+        resizeAcc += dy;
+        int rows = prefs.numberRow() || prefs.lang() == 2 ? 5 : 4;
+        int step = (int) (-resizeAcc / dp / rows);   // dp per row
+        if (step == 0) return;
+        int h = Math.max(40, Math.min(70, prefs.keyHeightDp() + step));
+        resizeAcc += step * rows * dp;
+        if (h == prefs.keyHeightDp()) return;
+        prefs.setInt("keyheight", h);
+        ViewGroup.LayoutParams lp = content.getLayoutParams();
+        lp.height = keyboardHeight();
+        content.setLayoutParams(lp);
+        feedback(false);
+    }
+
+    private float resizeAcc;
+
+    @Override
     public String typingPrefix() {
         if (noSuggest || isPassword || lang != 0 || composing.length() > 24) return null;
         for (int i = 0; i < composing.length(); i++) if (!Character.isLetter(composing.charAt(i))) return null;
@@ -742,7 +762,14 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
     }
 
     @Override
-    public float prefixZipf(String prefix) { return dict.prefixZipf(prefix); }
+    public float prefixZipf(String prefix) {
+        String key = prevWord2 + "|" + prevWord;
+        if (!key.equals(ctxKey)) { ctxKey = key; ctxNext = dict.contextNext(prevWord2, prevWord); }
+        return dict.prefixZipf(prefix, ctxNext);
+    }
+
+    private String ctxKey;
+    private java.util.Map<String, Float> ctxNext;
 
     @Override
     public void onGlidePreview(List<String> words) {
@@ -1644,6 +1671,7 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         if (Build.VERSION.SDK_INT >= 26 && !isPassword) cells.add(StripView.Cell.icon(GlassPainter.IC_SPARKLE, this::openWriteWithAi));
         cells.add(StripView.Cell.icon(GlassPainter.IC_SNIPPET, () -> showPanel(P_SNIP)));
         cells.add(StripView.Cell.icon(GlassPainter.IC_CALC, () -> showPanel(P_CALC)));
+        cells.add(StripView.Cell.icon(GlassPainter.IC_EXPAND, () -> { resizeAcc = 0; showPanel(P_NONE); keyboard.startResize(); }));
         cells.add(StripView.Cell.icon(GlassPainter.IC_EDIT, () -> showPanel(P_EDIT)));
         cells.add(StripView.Cell.icon(GlassPainter.IC_ONEHAND, () -> {
             prefs.setOneHanded(prefs.oneHanded() == 0 ? 2 : 0);
