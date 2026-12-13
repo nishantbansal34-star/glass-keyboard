@@ -560,6 +560,7 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         prevWord = null; prevWord2 = null;
         lastCorrOriginal = null;
         toolbarForced = false;
+        toolbarMore = false;
         glideWord = false;
         glidePreview = null;
         selectMode = false;
@@ -1749,24 +1750,35 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
             hud.action = () -> showPanel(P_STATS);
             cells.add(hud);
         }
+        if (toolbarMore) {
+            // second page: things you reach for less often
+            cells.add(StripView.Cell.icon(GlassPainter.IC_LEFT, () -> { toolbarMore = false; updateStrip(); }));
+            cells.add(StripView.Cell.icon(GlassPainter.IC_CALC, () -> { toolbarMore = false; showPanel(P_CALC); }));
+            cells.add(StripView.Cell.icon(GlassPainter.IC_EDIT, () -> { toolbarMore = false; showPanel(P_EDIT); }));
+            cells.add(StripView.Cell.icon(GlassPainter.IC_ONEHAND, () -> {
+                toolbarMore = false;
+                prefs.setOneHanded(prefs.oneHanded() == 0 ? 2 : 0);
+                applySettings();
+            }));
+            cells.add(StripView.Cell.icon(GlassPainter.IC_RESIZE, () -> { toolbarMore = false; resizeAcc = 0; showPanel(P_NONE); keyboard.startResize(); }));
+            cells.add(StripView.Cell.icon(GlassPainter.IC_STATS, () -> { toolbarMore = false; showPanel(P_STATS); }));
+            cells.add(StripView.Cell.icon(GlassPainter.IC_GEAR, () -> { toolbarMore = false; openSettings(null); }));
+            strip.setCells(cells);
+            return;
+        }
         cells.add(StripView.Cell.icon(GlassPainter.IC_CLIP, () -> showPanel(P_CLIP)));
         if (Build.VERSION.SDK_INT >= 26 && !isPassword) cells.add(StripView.Cell.icon(GlassPainter.IC_SPARKLE, this::openWriteWithAi));
-        cells.add(StripView.Cell.icon(GlassPainter.IC_SNIPPET, () -> showPanel(P_SNIP)));
-        cells.add(StripView.Cell.icon(GlassPainter.IC_CALC, () -> showPanel(P_CALC)));
         cells.add(StripView.Cell.icon(GlassPainter.IC_STICKER, () -> showPanel(P_MEDIA)));
         cells.add(StripView.Cell.icon(GlassPainter.IC_FONT, () -> { fancyPicker = true; updateStrip(); }));
-        cells.add(StripView.Cell.icon(GlassPainter.IC_STATS, () -> showPanel(P_STATS)));
-        cells.add(StripView.Cell.icon(GlassPainter.IC_RESIZE, () -> { resizeAcc = 0; showPanel(P_NONE); keyboard.startResize(); }));
-        cells.add(StripView.Cell.icon(GlassPainter.IC_EDIT, () -> showPanel(P_EDIT)));
-        cells.add(StripView.Cell.icon(GlassPainter.IC_ONEHAND, () -> {
-            prefs.setOneHanded(prefs.oneHanded() == 0 ? 2 : 0);
-            applySettings();
-        }));
-        cells.add(StripView.Cell.icon(GlassPainter.IC_MIC, this::startVoice));
-        cells.add(StripView.Cell.icon(GlassPainter.IC_GEAR, () -> openSettings(null)));
+        cells.add(StripView.Cell.icon(GlassPainter.IC_SNIPPET, () -> showPanel(P_SNIP)));
         cells.add(StripView.Cell.icon(GlassPainter.IC_SHOP, () -> showPanel(P_BIZ)));
+        cells.add(StripView.Cell.icon(GlassPainter.IC_MIC, this::startVoice));
+        cells.add(StripView.Cell.icon(GlassPainter.IC_GRID, () -> { toolbarMore = true; updateStrip(); }));
         strip.setCells(cells);
     }
+
+    /** The toolbar's second page (calculator, edit, one-handed, resize, stats, settings). */
+    private boolean toolbarMore;
 
     private void requestHideSelf0() { requestHideSelf(0); }
 
