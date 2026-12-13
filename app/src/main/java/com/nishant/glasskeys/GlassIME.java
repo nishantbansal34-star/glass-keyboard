@@ -101,6 +101,26 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
     private String lastClipText;
     /** Phone got unlocked while we ran in locked mode: restart (the system brings the keyboard back) to load your data. */
     private boolean unlockedRestart;
+    /** Fancy letters (𝗕𝗼𝗹𝗱, 𝓢𝓬𝓻𝓲𝓹𝓽…): -1 = off. The picker row shows while choosing. */
+    private int fancyStyle = -1;
+    private boolean fancyPicker;
+
+    /** Picks a letter style. Selected text is restyled straight away; new letters come out in the style. */
+    private void setFancy(int style) {
+        fancyPicker = false;
+        InputConnection ic = getCurrentInputConnection();
+        CharSequence sel = ic == null ? null : ic.getSelectedText(0);
+        if (sel != null && sel.length() > 0) {
+            String plain = FancyText.plain(sel.toString());
+            ic.commitText(style < 0 ? plain : FancyText.apply(plain, style), 1);
+            fancyStyle = -1;          // a one-off restyle: keep typing normally
+        } else {
+            fancyStyle = style;
+        }
+        if (keyboard != null) keyboard.glideEnabled = fancyStyle < 0 && prefs.bool("glide", true) && lang == 0;
+        updateStrip();
+    }
+    TypingStats stats;
     private long lastMirror, lastSysDict;
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean reducedMotion;
@@ -129,6 +149,7 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         boolean locked = Build.VERSION.SDK_INT >= 24 && !((android.os.UserManager) getSystemService(USER_SERVICE)).isUserUnlocked();
         prefs = new Prefs(locked ? createDeviceProtectedStorageContext() : this);
         prefs.locked = locked;
+        stats = new TypingStats(prefs);
         if (locked) {
             registerReceiver(new android.content.BroadcastReceiver() {
                 @Override public void onReceive(Context c, Intent i) {
@@ -573,7 +594,9 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
     @Override
     public void onFinishInputView(boolean finishing) {
         super.onFinishInputView(finishing);
+        if (fancyStyle >= 0 || fancyPicker) { fancyStyle = -1; fancyPicker = false; if (keyboard != null) keyboard.glideEnabled = prefs.bool("glide", true) && lang == 0; }
         if (unlockedRestart) { android.os.Process.killProcess(android.os.Process.myPid()); return; }
+        stats.flush();
         if (!prefs.locked && SystemClock.uptimeMillis() - lastMirror > 60_000) { lastMirror = SystemClock.uptimeMillis(); prefs.mirrorToDeviceStorage(this); }
         hideAutofill();
         stopVoice();
@@ -697,6 +720,7 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         if (ic == null) return;
         ic.commitText(e, 1);
         prefs.pushRecentEmoji(e);
+        if (!noLearn) stats.emoji(e);
         feedback(false);
     }
 
@@ -711,6 +735,7 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         ic.commitText((gap ? "" : " ") + e + " ", 1);
         ic.endBatchEdit();
         prefs.pushRecentEmoji(e);
+        if (!noLearn) stats.emoji(e);
         lastEditTime = lastSpaceTime = SystemClock.uptimeMillis();
         autoSpaced = true;
         updateShift();
@@ -907,6 +932,12 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
     public void onText(String s) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        if (fancyStyle >= 0 && !emojiSearch && s.length() == 1 && s.charAt(0) < 128 && Character.isLetterOrDigit(s.charAt(0))) {
+            commitComposing();
+            ic.commitText(FancyText.apply(s, fancyStyle), 1);
+            updateShift();
+            return;
+        }
         if (emojiSearch) {
             if (Character.isLetterOrDigit(s.codePointAt(0)) || s.equals(" ")) emojiQuery.append(s.toLowerCase());
             updateStrip();
@@ -965,7 +996,7 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         ic.endBatchEdit();
         lastCorrOriginal = null;
         if (s.equals(".") || s.equals("!") || s.equals("?") || s.equals("।")) { prevWord = null; prevWord2 = null; }
-        if (s.codePointCount(0, s.length()) >= 1 && isEmoji(s)) prefs.pushRecentEmoji(s);
+        if (s.codePointCount(0, s.length()) >= 1 && isEmoji(s)) { prefs.pushRecentEmoji(s); if (!noLearn) stats.emoji(s); }
         updateShift();
         updateStrip();
     }
@@ -1007,6 +1038,10 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         else lastCorrOriginal = null;
         if (!noLearn && lang == 0) dict.learn(out.contains(" ") ? out.substring(out.lastIndexOf(' ') + 1) : out, prevWord, prevWord2);
         gainXp(out, glideWord);
+        if (!noLearn) {
+            stats.word(glideWord);
+            if (!out.equals(typed) && forced == null && correct && lang == 0) stats.fix();
+        }
         prevWord2 = prevWord;
         prevWord = out;
         return out;
@@ -1390,6 +1425,26 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
             return;
         }
         if (panel != P_NONE) { panelHeader(cells); strip.setCells(cells); return; }
+        if (fancyPicker) {
+            cells.add(StripView.Cell.icon(GlassPainter.IC_CLOSE, () -> { fancyPicker = false; updateStrip(); }));
+            if (fancyStyle >= 0) cells.add(StripView.Cell.word("Plain", false, () -> setFancy(-1)));
+            for (int i = 0; i < FancyText.NAMES.length; i++) {
+                final int st = i;
+                StripView.Cell c = StripView.Cell.word(FancyText.apply(FancyText.NAMES[i], i), false, () -> setFancy(st));
+                if (i == fancyStyle) c.active = true;
+                cells.add(c);
+            }
+            strip.setCells(cells);
+            return;
+        }
+        if (fancyStyle >= 0) {
+            StripView.Cell on = StripView.Cell.chip(GlassPainter.IC_FONT, FancyText.apply(FancyText.NAMES[fancyStyle], fancyStyle) + " on · change", () -> { fancyPicker = true; updateStrip(); });
+            on.active = true;
+            cells.add(on);
+            cells.add(StripView.Cell.icon(GlassPainter.IC_CLOSE, () -> setFancy(-1)));
+            strip.setCells(cells);
+            return;
+        }
 
         InputConnection ic = getCurrentInputConnection();
         CharSequence before = ic != null ? ic.getTextBeforeCursor(60, 0) : null;
@@ -1671,7 +1726,9 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         if (Build.VERSION.SDK_INT >= 26 && !isPassword) cells.add(StripView.Cell.icon(GlassPainter.IC_SPARKLE, this::openWriteWithAi));
         cells.add(StripView.Cell.icon(GlassPainter.IC_SNIPPET, () -> showPanel(P_SNIP)));
         cells.add(StripView.Cell.icon(GlassPainter.IC_CALC, () -> showPanel(P_CALC)));
-        cells.add(StripView.Cell.icon(GlassPainter.IC_EXPAND, () -> { resizeAcc = 0; showPanel(P_NONE); keyboard.startResize(); }));
+        cells.add(StripView.Cell.icon(GlassPainter.IC_FONT, () -> { fancyPicker = true; updateStrip(); }));
+        cells.add(StripView.Cell.icon(GlassPainter.IC_STATS, () -> showPanel(P_STATS)));
+        cells.add(StripView.Cell.icon(GlassPainter.IC_RESIZE, () -> { resizeAcc = 0; showPanel(P_NONE); keyboard.startResize(); }));
         cells.add(StripView.Cell.icon(GlassPainter.IC_EDIT, () -> showPanel(P_EDIT)));
         cells.add(StripView.Cell.icon(GlassPainter.IC_ONEHAND, () -> {
             prefs.setOneHanded(prefs.oneHanded() == 0 ? 2 : 0);
@@ -1973,6 +2030,27 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
     private void refreshStats() {
         int xp = prefs.integer("xp", 0), lv = level(xp);
         List<CardList.Card> cards = new ArrayList<>();
+        stats.flush();
+        CardList.Card m = new CardList.Card();
+        m.title = stats.monthName() + " in typing";
+        int pct = stats.words == 0 ? 0 : Math.round(100f * stats.swiped / stats.words);
+        m.body = String.format(java.util.Locale.ENGLISH, "%,d words · %d%% swiped · typed on %d days\nAutocorrect saved you %,d times — about %d min saved",
+                stats.words, pct, stats.daysTyped(), stats.fixes, stats.minutesSaved());
+        cards.add(m);
+        List<java.util.Map.Entry<String, Integer>> top = stats.topEmoji(5);
+        if (!top.isEmpty()) {
+            CardList.Card em = new CardList.Card();
+            em.title = "Your emoji";
+            StringBuilder sb = new StringBuilder();
+            for (java.util.Map.Entry<String, Integer> e : top) sb.append(e.getKey()).append(" ×").append(e.getValue()).append("   ");
+            em.body = sb.toString().trim();
+            cards.add(em);
+        }
+        CardList.Card all = new CardList.Card();
+        all.title = "All time";
+        all.body = String.format(java.util.Locale.ENGLISH, "%,d words since you started counting · %,d autocorrect saves", stats.allWords, stats.allFixes);
+        cards.add(all);
+        if (prefs.pack() != 1) { clipList.setCards(cards, ""); return; }
         CardList.Card a = new CardList.Card();
         a.title = "Level " + lv + "  ·  " + rank(lv);
         a.body = (xp - totalXp(lv)) + " / " + xpToNext(lv) + " XP to level " + (lv + 1) + "\nTotal XP " + xp;
@@ -2096,7 +2174,14 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         emojiGrid.setOnPick(e -> {
             InputConnection ic = getCurrentInputConnection();
             if (ic != null) ic.commitText(e, 1);
-            prefs.pushRecentEmoji(e);
+            if (emojiTab != Emojis.KAOMOJI_TAB) prefs.pushRecentEmoji(e);
+            stats.emoji(e);
+        });
+        // hold an emoji to pick a skin tone; it becomes the default for all people/hand emoji
+        emojiGrid.setOnTone(t -> {
+            if (t == prefs.integer("skintone", 0)) return;
+            prefs.setInt("skintone", t);
+            handler.postDelayed(() -> { if (emojiTab != 0) showEmojiTab(emojiTab); }, 50);
         });
         emojiScroll.addView(emojiGrid);
         emojiPanel.addView(emojiScroll, new LinearLayout.LayoutParams(-1, 0, 1));

@@ -1071,7 +1071,8 @@ public class GlassPainter {
             IC_EXPAND = 21, IC_PIN = 22, IC_CLOSE = 23, IC_CHECK = 24, IC_UNDO = 25, IC_REDO = 26, IC_COPY = 27,
             IC_CUT = 28, IC_PASTE = 29, IC_SELECT = 30, IC_TRASH = 31, IC_PLUS = 32, IC_ONEHAND = 33,
             IC_GLOBE = 34, IC_HIDE = 35, IC_GRID = 36, IC_ARROW_RIGHT = 37, IC_TEXT_CASE = 38, IC_PIN_ON = 39, IC_SPARKLE = 40,
-            IC_PHONE = 41, IC_MAP = 42, IC_RUPEE = 43, IC_SHOP = 44, IC_QR = 45, IC_CLOCK = 46, IC_CONTACT = 47;
+            IC_PHONE = 41, IC_MAP = 42, IC_RUPEE = 43, IC_SHOP = 44, IC_QR = 45, IC_CLOCK = 46, IC_CONTACT = 47,
+            IC_STATS = 48, IC_FONT = 49, IC_RESIZE = 50, IC_STICKER = 51;
 
     /** Draws an outline icon designed on a 24x24 grid, centred on (cx, cy). */
     public void drawIcon(Canvas c, int id, float cx, float cy, float size, int color) {
@@ -1189,6 +1190,28 @@ public class GlassPainter {
                 c.drawLine(4, 8, 20, 8, icon); p.moveTo(16, 4); p.lineTo(20, 8); p.lineTo(16, 12);
                 c.drawLine(4, 16, 20, 16, icon); p.moveTo(8, 12); p.lineTo(4, 16); p.lineTo(8, 20);
                 c.drawPath(p, icon);
+                break;
+            case IC_STATS:
+                c.drawLine(5, 20, 5, 13, icon); c.drawLine(12, 20, 12, 5, icon); c.drawLine(19, 20, 19, 10, icon);
+                break;
+            case IC_FONT:
+                p.moveTo(4, 19); p.lineTo(9.5f, 5); p.lineTo(15, 19); p.moveTo(6.2f, 14); p.lineTo(12.8f, 14);
+                c.drawPath(p, icon);
+                c.drawLine(19, 3.5f, 19, 9.5f, icon); c.drawLine(16, 6.5f, 22, 6.5f, icon);
+                break;
+            case IC_RESIZE:
+                c.drawLine(12, 4, 12, 20, icon);
+                p.moveTo(8, 8); p.lineTo(12, 4); p.lineTo(16, 8); p.moveTo(8, 16); p.lineTo(12, 20); p.lineTo(16, 16);
+                c.drawPath(p, icon);
+                c.drawLine(4, 12, 7, 12, icon); c.drawLine(17, 12, 20, 12, icon);
+                break;
+            case IC_STICKER:
+                p.moveTo(5, 4); p.lineTo(14, 4); p.lineTo(20, 10); p.lineTo(20, 19); p.quadTo(20, 20, 19, 20);
+                p.lineTo(5, 20); p.quadTo(4, 20, 4, 19); p.lineTo(4, 5); p.quadTo(4, 4, 5, 4); p.close();
+                p.moveTo(14, 4); p.lineTo(14, 9); p.quadTo(14, 10, 15, 10); p.lineTo(20, 10);
+                c.drawPath(p, icon);
+                c.drawCircle(9, 11, 0.6f, icon); c.drawCircle(13.5f, 11, 0.6f, icon);
+                p.reset(); p.moveTo(8.5f, 14.5f); p.quadTo(11, 17, 14, 14.5f); c.drawPath(p, icon);
                 break;
             case IC_EXPAND:
                 p.moveTo(4, 9); p.lineTo(4, 4); p.lineTo(9, 4);
