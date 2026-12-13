@@ -79,4 +79,6 @@ dependencies {
     // Write with AI: proofreading and rewriting with Gemini Nano, on the phone (no internet)
     implementation 'com.google.mlkit:genai-proofreading:1.0.0-beta1'
     implementation 'com.google.mlkit:genai-rewriting:1.0.0-beta1'
+    // My stickers: cut the subject out of a photo, on the phone (model comes with Google Play services)
+    implementation 'com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1'
 }

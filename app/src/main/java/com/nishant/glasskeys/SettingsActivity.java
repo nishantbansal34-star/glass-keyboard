@@ -35,13 +35,16 @@ import java.util.List;
 
 /** Setup + settings screen (also opened from the keyboard's gear icon). */
 public class SettingsActivity extends Activity {
-    private static final int REQ_PHOTO = 11, REQ_MIC = 12, REQ_BACKUP = 13, REQ_RESTORE = 14, REQ_SWIPES = 15;
+    private static final int REQ_PHOTO = 11, REQ_MIC = 12, REQ_BACKUP = 13, REQ_RESTORE = 14, REQ_SWIPES = 15,
+            REQ_STICKER = 21, REQ_GIF = 22;
 
     private Prefs prefs;
     private float dp;
     private LinearLayout col;
     private ScrollView scroll;
-    private View snippetsAnchor, businessAnchor, pricesAnchor;
+    private View snippetsAnchor, businessAnchor, pricesAnchor, stickersAnchor;
+    private LinearLayout mediaRow;
+    private TextView mediaInfo;
     private TextView step1, step2, step3;
 
     @Override
@@ -69,6 +72,8 @@ public class SettingsActivity extends Activity {
             scroll.post(() -> scroll.smoothScrollTo(0, businessAnchor.getTop()));
         if ("snippets".equals(section) && snippetsAnchor != null)
             scroll.post(() -> scroll.smoothScrollTo(0, snippetsAnchor.getTop()));
+        if ("stickers".equals(section) && stickersAnchor != null)
+            scroll.post(() -> scroll.smoothScrollTo(0, stickersAnchor.getTop()));
         if ("prices".equals(section) && pricesAnchor != null)
             scroll.post(() -> scroll.smoothScrollTo(0, pricesAnchor.getTop()));
     }
@@ -464,6 +469,34 @@ public class SettingsActivity extends Activity {
             toast("Added");
         }));
 
+        // --- My stickers & GIFs
+        LinearLayout st = card("My stickers & GIFs");
+        stickersAnchor = st;
+        TextView sth = text("Pick photos and the phone cuts out the person or product and makes a sticker with a white border — on the phone, nothing is uploaded. Add GIFs you've saved too. Send them from the keyboard: tap ☺ in the toolbar. Tap one here to remove it.", 13, false);
+        sth.setAlpha(0.7f);
+        st.addView(sth);
+        st.addView(button("Make stickers from photos", v -> {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.setType("image/*");
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            try { startActivityForResult(Intent.createChooser(i, "Pick photos"), REQ_STICKER); } catch (Exception e) { toast("No photo picker found"); }
+        }));
+        st.addView(button("Add GIFs", v -> {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.setType("image/gif");
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            try { startActivityForResult(Intent.createChooser(i, "Pick GIFs"), REQ_GIF); } catch (Exception e) { toast("No file picker found"); }
+        }));
+        mediaInfo = text("", 13, false);
+        mediaInfo.setAlpha(0.7f);
+        st.addView(mediaInfo);
+        android.widget.HorizontalScrollView mhs = new android.widget.HorizontalScrollView(this);
+        mhs.setHorizontalScrollBarEnabled(false);
+        mediaRow = new LinearLayout(this);
+        mhs.addView(mediaRow);
+        st.addView(mhs);
+        renderMedia();
+
         // --- Updates (the keyboard has no internet, so the check happens in your browser)
         LinearLayout up = card("Updates");
         TextView uh = text("You have build " + BuildConfig.VERSION_CODE + ". Glass Keys has no internet access, so it can't download updates by itself — this opens the download page in your browser. If the newest build number is higher, download the .apk and open it to update (your words and settings stay).", 13, false);
@@ -801,6 +834,39 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if ((req == REQ_STICKER || req == REQ_GIF) && res == RESULT_OK && data != null) {
+            final java.util.List<android.net.Uri> uris = new java.util.ArrayList<>();
+            if (data.getClipData() != null) for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());
+            else if (data.getData() != null) uris.add(data.getData());
+            if (uris.isEmpty()) return;
+            final boolean gif = req == REQ_GIF;
+            toast(gif ? "Adding " + uris.size() + (uris.size() == 1 ? " GIF…" : " GIFs…") : "Making " + uris.size() + (uris.size() == 1 ? " sticker…" : " stickers…"));
+            new Thread(() -> {
+                int ok = 0, cut = 0;
+                for (android.net.Uri u : uris) {
+                    if (gif) {
+                        java.io.File f = new java.io.File(Media.dir(this, "gifs"), "gif_" + System.currentTimeMillis() + "_" + ok + ".gif");
+                        try (java.io.InputStream in = getContentResolver().openInputStream(u); java.io.OutputStream out = new java.io.FileOutputStream(f)) {
+                            byte[] buf = new byte[16384]; int n; long tot = 0;
+                            while ((n = in.read(buf)) > 0) { tot += n; if (tot > 15L * 1024 * 1024) throw new java.io.IOException("too big"); out.write(buf, 0, n); }
+                            ok++;
+                        } catch (Exception e) { f.delete(); }
+                    } else {
+                        boolean[] c = new boolean[1];
+                        if (StickerMaker.make(this, u, c) != null) { ok++; if (c[0]) cut++; }
+                    }
+                }
+                final int fo = ok, fc = cut;
+                runOnUiThread(() -> {
+                    renderMedia();
+                    if (gif) toast(fo == 0 ? "Couldn't add those GIFs" : "Added " + fo + (fo == 1 ? " GIF" : " GIFs"));
+                    else if (fo == 0) toast("Couldn't make stickers from those photos");
+                    else if (fc < fo) toast("Made " + fo + " — " + (fo - fc) + " as rounded photos (the cut-out needs Google Play services, or no clear subject was found)");
+                    else toast("Made " + fo + (fo == 1 ? " sticker" : " stickers"));
+                });
+            }).start();
+            return;
+        }
         if (req == REQ_SWIPES && res == RESULT_OK && data != null && data.getData() != null) {
             try (java.io.InputStream in = new java.io.FileInputStream(new java.io.File(getFilesDir(), "swipes.jsonl"));
                  java.io.OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
@@ -1103,4 +1169,29 @@ public class SettingsActivity extends Activity {
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    private void renderMedia() {
+        if (mediaRow == null) return;
+        mediaRow.removeAllViews();
+        java.util.List<java.io.File> all = Media.all(this);
+        int stickers = 0;
+        for (java.io.File f : all) if (!Media.isGif(f)) stickers++;
+        mediaInfo.setText(all.isEmpty() ? "Nothing yet." : stickers + (stickers == 1 ? " sticker · " : " stickers · ") + (all.size() - stickers) + " GIFs");
+        for (java.io.File f : all) {
+            android.widget.ImageView iv = new android.widget.ImageView(this);
+            iv.setImageBitmap(Media.thumb(f, (int) (72 * dp)));
+            iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            iv.setBackground(pill(0x1AFFFFFF, 12));
+            int p = (int) (6 * dp);
+            iv.setPadding(p, p, p, p);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (72 * dp), (int) (72 * dp));
+            lp.rightMargin = (int) (8 * dp);
+            lp.topMargin = (int) (8 * dp);
+            iv.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                    .setMessage(Media.isGif(f) ? "Remove this GIF?" : "Remove this sticker?")
+                    .setPositiveButton("Remove", (d, w) -> { f.delete(); renderMedia(); })
+                    .setNegativeButton("Keep", null).show());
+            mediaRow.addView(iv, lp);
+        }
+    }
 }

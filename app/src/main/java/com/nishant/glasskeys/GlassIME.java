@@ -43,7 +43,7 @@ import java.util.List;
 
 public class GlassIME extends InputMethodService implements KeyboardView.Listener {
 
-    private static final int P_NONE = 0, P_EMOJI = 1, P_CLIP = 2, P_SNIP = 3, P_CALC = 4, P_EDIT = 5, P_STATS = 6, P_BIZ = 7, P_DETECT = 8, P_PRICE = 9, P_ORDERS = 10;
+    private static final int P_NONE = 0, P_EMOJI = 1, P_CLIP = 2, P_SNIP = 3, P_CALC = 4, P_EDIT = 5, P_STATS = 6, P_BIZ = 7, P_DETECT = 8, P_PRICE = 9, P_ORDERS = 10, P_MEDIA = 11;
 
     private Prefs prefs;
     private Dictionary dict;
@@ -64,7 +64,8 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
     private ScrollView emojiScroll;
     private PadView emojiTabs;
     private int emojiTab = 1;
-    private ScrollView clipScroll, snipScroll;
+    private ScrollView clipScroll, snipScroll, mediaScroll;
+    private MediaGrid mediaGrid;
     private CardList clipList, snipList;
     private LinearLayout calcPanel;
     private View calcDisplay;
@@ -500,6 +501,7 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         emojiGrid.setTheme(theme);
         if (calcDisplay instanceof CalcDisplay) ((CalcDisplay) calcDisplay).setTheme(theme);
         clipList.setTheme(theme);
+        if (mediaGrid != null) mediaGrid.setTheme(theme);
         snipList.setTheme(theme);
         ViewGroup.LayoutParams lp = content.getLayoutParams();
         int hgt = keyboardHeight();
@@ -1751,6 +1753,7 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         if (Build.VERSION.SDK_INT >= 26 && !isPassword) cells.add(StripView.Cell.icon(GlassPainter.IC_SPARKLE, this::openWriteWithAi));
         cells.add(StripView.Cell.icon(GlassPainter.IC_SNIPPET, () -> showPanel(P_SNIP)));
         cells.add(StripView.Cell.icon(GlassPainter.IC_CALC, () -> showPanel(P_CALC)));
+        cells.add(StripView.Cell.icon(GlassPainter.IC_STICKER, () -> showPanel(P_MEDIA)));
         cells.add(StripView.Cell.icon(GlassPainter.IC_FONT, () -> { fancyPicker = true; updateStrip(); }));
         cells.add(StripView.Cell.icon(GlassPainter.IC_STATS, () -> showPanel(P_STATS)));
         cells.add(StripView.Cell.icon(GlassPainter.IC_RESIZE, () -> { resizeAcc = 0; showPanel(P_NONE); keyboard.startResize(); }));
@@ -1836,6 +1839,48 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         Intent chooser = Intent.createChooser(send, "Share " + label.toLowerCase());
         chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(chooser);
+    }
+
+    /** Sends a sticker (as WebP when the app takes stickers, else PNG) or a GIF. */
+    private void sendMedia(java.io.File src) {
+        try {
+            EditorInfo ei = getCurrentInputEditorInfo();
+            java.util.List<String> accepts = new java.util.ArrayList<>();
+            if (ei != null && ei.contentMimeTypes != null) accepts.addAll(java.util.Arrays.asList(ei.contentMimeTypes));
+            java.io.File dir = new java.io.File(getCacheDir(), "share");
+            dir.mkdirs();
+            java.io.File[] old = dir.listFiles();
+            if (old != null) for (java.io.File f : old) f.delete();
+            String mime, name;
+            if (Media.isGif(src)) {
+                mime = "image/gif"; name = src.getName();
+                copyFile(src, new java.io.File(dir, name));
+            } else {
+                boolean webp = false;
+                for (String a : accepts) if (a.startsWith("image/webp") || a.equals("image/*")) webp = true;
+                if (webp && Build.VERSION.SDK_INT >= 30) {
+                    mime = accepts.contains("image/webp.wasticker") ? "image/webp.wasticker" : "image/webp";
+                    name = src.getName().replace(".png", ".webp");
+                    Bitmap b = android.graphics.BitmapFactory.decodeFile(src.getPath());
+                    try (java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(dir, name))) {
+                        b.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, o);
+                    }
+                } else {
+                    mime = "image/png"; name = src.getName();
+                    copyFile(src, new java.io.File(dir, name));
+                }
+            }
+            commitImage(name, mime, Media.isGif(src) ? "GIF" : "Sticker");
+        } catch (Exception e) {
+            toast("Couldn't send that");
+        }
+    }
+
+    private static void copyFile(java.io.File a, java.io.File b) throws java.io.IOException {
+        try (java.io.InputStream in = new java.io.FileInputStream(a); java.io.OutputStream os = new java.io.FileOutputStream(b)) {
+            byte[] buf = new byte[16384]; int n;
+            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+        }
     }
 
     /** Sends a copied image saved in files/clipimg. */
@@ -2398,7 +2443,13 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
             }
         });
 
-        for (View v : new View[]{emojiPanel, clipScroll, snipScroll, calcPanel, editPad, bizPad}) {
+        mediaScroll = new ScrollView(this);
+        mediaScroll.setVerticalScrollBarEnabled(false);
+        mediaGrid = new MediaGrid(this, gp);
+        mediaGrid.feedback = () -> feedback(false);
+        mediaGrid.setOnPick(this::sendMedia);
+        mediaScroll.addView(mediaGrid);
+        for (View v : new View[]{emojiPanel, clipScroll, snipScroll, calcPanel, editPad, bizPad, mediaScroll}) {
             v.setVisibility(View.GONE);
             content.addView(v, new FrameLayout.LayoutParams(-1, -1));
         }
@@ -2514,6 +2565,8 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         calcPanel.setVisibility(p == P_CALC ? View.VISIBLE : View.GONE);
         editPad.setVisibility(p == P_EDIT ? View.VISIBLE : View.GONE);
         bizPad.setVisibility(p == P_BIZ ? View.VISIBLE : View.GONE);
+        mediaScroll.setVisibility(p == P_MEDIA ? View.VISIBLE : View.GONE);
+        if (p == P_MEDIA) { mediaGrid.setItems(Media.all(this)); mediaScroll.scrollTo(0, 0); }
         if (p == P_EMOJI) showEmojiTab(prefs.recentEmoji().isEmpty() ? 1 : 0);
         if (p == P_CLIP) { refreshClips(); clipScroll.scrollTo(0, 0); }
         if (p == P_STATS) { refreshStats(); clipScroll.scrollTo(0, 0); }
@@ -2525,7 +2578,7 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         if (p == P_EDIT) { selectMode = false; editPad.setRows(editRows()); }
         if (p == P_NONE) updateShift();
         View shown = p == P_NONE ? keyboard : p == P_EMOJI ? emojiPanel : (p == P_CLIP || p == P_STATS || p == P_DETECT || p == P_PRICE || p == P_ORDERS) ? clipScroll
-                : p == P_SNIP ? snipScroll : p == P_CALC ? calcPanel : p == P_BIZ ? bizPad : editPad;
+                : p == P_SNIP ? snipScroll : p == P_CALC ? calcPanel : p == P_BIZ ? bizPad : p == P_MEDIA ? mediaScroll : editPad;
         shown.animate().cancel();
         shown.setAlpha(1f); shown.setTranslationY(0f); shown.setScaleX(1f); shown.setScaleY(1f);
         // returning to the keys happens constantly: no animation, you can type at once
@@ -2550,7 +2603,11 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
                 cells.add(StripView.Cell.title("Emoji"));
                 break;
             case P_STATS:
-                cells.add(StripView.Cell.title("Your typing level"));
+                cells.add(StripView.Cell.title(prefs.pack() == 1 ? "Your typing level" : "Your typing"));
+                break;
+            case P_MEDIA:
+                cells.add(StripView.Cell.title("My stickers & GIFs"));
+                cells.add(StripView.Cell.icon(GlassPainter.IC_PLUS, () -> openSettings("stickers")));
                 break;
             case P_BIZ:
                 cells.add(StripView.Cell.title(Business.name(prefs).isEmpty() ? "Business tools" : Business.name(prefs)));
