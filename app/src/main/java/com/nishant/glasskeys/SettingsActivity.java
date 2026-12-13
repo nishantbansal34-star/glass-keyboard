@@ -332,6 +332,9 @@ public class SettingsActivity extends Activity {
         }
         look.addView(toggle("Liquid droplet preview when a key is pressed", "keypopup", true));
         look.addView(toggle("Liquid motion: flowing background, light that follows your finger, springy keys", "ripple", true));
+        look.addView(label("Letters on the keys"));
+        look.addView(choice(new String[]{"Theme", "Light", "Medium", "Bold", "Narrow", "Serif", "Mono", "Playful"},
+                new String[]{"0", "1", "2", "3", "4", "5", "6", "7"}, String.valueOf(prefs.integer("keyfont", 0)), v -> prefs.setInt("keyfont", Integer.parseInt(v))));
         look.addView(label("Key height (or tap ⤢ in the keyboard's toolbar and drag)"));
         SeekBar sb = new SeekBar(this);
         sb.setMax(30);
@@ -399,6 +402,8 @@ public class SettingsActivity extends Activity {
         LinearLayout fb = card("Feel & sound");
         fb.addView(toggle("Vibrate on key press", "haptics", true));
         fb.addView(toggle("Sound on key press", "sound", false));
+        fb.addView(toggle("Theme sounds: a glass tick for Liquid Glass, a low thock for Shadow Realm, a muted click for Still, a soft pop for Soft Glass (off = Android's click)", "themesound", true));
+        fb.addView(toggle("A little confetti when you type \"happy birthday\", \"congratulations\" or \"mubarak\" (once a day)", "celebrate", true));
 
         LinearLayout voice = card("Voice typing language");
         voice.addView(choice(new String[]{"English (India)", "Hindi", "English (US)"}, new String[]{"en-IN", "hi-IN", "en-US"},
@@ -1070,7 +1075,9 @@ public class SettingsActivity extends Activity {
             t.setGravity(Gravity.CENTER);
             t.setPadding((int) (8 * dp), (int) (12 * dp), (int) (8 * dp), (int) (12 * dp));
             views[i] = t;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            // many options: natural widths in a sideways-scrolling row instead of squeezing them
+            LinearLayout.LayoutParams lp = labels.length > 5 ? new LinearLayout.LayoutParams(-2, -2) : new LinearLayout.LayoutParams(0, -2, 1);
+            if (labels.length > 5) t.setPadding((int) (14 * dp), (int) (12 * dp), (int) (14 * dp), (int) (12 * dp));
             lp.rightMargin = (int) (6 * dp);
             r.addView(t, lp);
         }
@@ -1085,6 +1092,12 @@ public class SettingsActivity extends Activity {
                     views[k].setBackground(pill(values[k].equals(sel[0]) ? 0x807C5CFF : 0x1AFFFFFF, 12));
             });
             views[i].setBackground(pill(values[i].equals(current) ? 0x807C5CFF : 0x1AFFFFFF, 12));
+        }
+        if (labels.length > 5) {
+            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.addView(r);
+            return hs;
         }
         return r;
     }

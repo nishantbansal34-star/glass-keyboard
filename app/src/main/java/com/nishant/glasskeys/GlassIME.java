@@ -471,6 +471,7 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         loadContactNames();
         if (keyboard != null) keyboard.trackpadEnabled = prefs.bool("trackpad", true);
         if (keyboard != null) keyboard.longPressMs = prefs.integer("longpress", 330);
+        if (keyboard != null && keyboard.labelFont != prefs.integer("keyfont", 0)) { keyboard.labelFont = prefs.integer("keyfont", 0); keyboard.invalidate(); }
         if (prefs.bool("swipereset", false) && keyboard != null && keyboard.decoder != null) {
             keyboard.decoder.resetOffsets();
             TapModel.reset();
@@ -1038,6 +1039,7 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
         else lastCorrOriginal = null;
         if (!noLearn && lang == 0) dict.learn(out.contains(" ") ? out.substring(out.lastIndexOf(' ') + 1) : out, prevWord, prevWord2);
         gainXp(out, glideWord);
+        maybeCelebrate(out);
         if (!noLearn) {
             stats.word(glideWord);
             if (!out.equals(typed) && forced == null && correct && lang == 0) stats.fix();
@@ -1391,7 +1393,30 @@ public class GlassIME extends InputMethodService implements KeyboardView.Listene
                 else vibrator.vibrate(VibrationEffect.createOneShot(strong ? 25 : 12, VibrationEffect.DEFAULT_AMPLITUDE));
             } catch (Exception ignored) { }
         }
-        if (prefs.sound() && audio != null) audio.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD, 0.4f);
+        if (prefs.sound()) {
+            if (prefs.bool("themesound", true)) {
+                if (keySounds == null) keySounds = new KeySounds(this);
+                keySounds.play(prefs.pack(), strong, 0.55f);
+            } else if (audio != null) audio.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD, 0.4f);
+        }
+    }
+
+    private KeySounds keySounds;
+
+    // ---- a small celebration, at most once a day ("happy birthday", "congratulations", "shaadi mubarak"…)
+    private static final java.util.Set<String> CELEBRATE = new java.util.HashSet<>(java.util.Arrays.asList(
+            "happy birthday", "happy bday", "hbd", "congratulations", "congrats", "congratulation", "happy anniversary",
+            "mubarak", "badhai", "badhaai", "happy diwali", "happy holi", "happy new year", "merry christmas", "eid mubarak"));
+
+    private void maybeCelebrate(String word) {
+        if (word == null || isPassword || prefs.incognito() || !prefs.bool("celebrate", true) || keyboard == null) return;
+        String w = word.toLowerCase().replaceAll("[^a-z]", "");
+        String pair = prevWord == null ? w : prevWord.toLowerCase().replaceAll("[^a-z]", "") + " " + w;
+        if (!CELEBRATE.contains(w) && !CELEBRATE.contains(pair)) return;
+        String today = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(new java.util.Date());
+        if (today.equals(prefs.str("celebrated", ""))) return;
+        prefs.setStr("celebrated", today);
+        keyboard.celebrate();
     }
 
     // ================================================================= strip

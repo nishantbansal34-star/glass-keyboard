@@ -204,6 +204,56 @@ public class KeyboardView extends View {
 
     public void startResize() { resizing = true; invalidateAll(); }
 
+    // ---- celebration: one soft burst of confetti from the space bar (rare by design: once a day)
+    private float[][] confetti;   // x, y, vx, vy, rot, vrot, size, colour, shape
+    private long confettiStart;
+
+    public void celebrate() {
+        if (reducedMotion) { listener.feedback(true); return; }
+        java.util.Random r = new java.util.Random();
+        int n = 46;
+        confetti = new float[n][9];
+        int[] pal = {theme.accent, 0xFFFFD166, 0xFFFF6B9A, 0xFF7BDFF2, 0xFFB794F6, 0xFF6EE7B7};
+        float sx = getWidth() / 2f, sy = getHeight() - 30 * dp;
+        for (float[] p : confetti) {
+            double ang = Math.toRadians(-90 + (r.nextFloat() * 2 - 1) * 55);
+            float sp = (520 + r.nextFloat() * 420) * dp / 2.6f;
+            p[0] = sx + (r.nextFloat() * 2 - 1) * 40 * dp; p[1] = sy;
+            p[2] = (float) Math.cos(ang) * sp; p[3] = (float) Math.sin(ang) * sp;
+            p[4] = r.nextFloat() * 360; p[5] = (r.nextFloat() * 2 - 1) * 540;
+            p[6] = (3 + r.nextFloat() * 3) * dp; p[7] = pal[r.nextInt(pal.length)]; p[8] = r.nextInt(3);
+        }
+        confettiStart = SystemClock.uptimeMillis();
+        listener.feedback(true);
+        if (overlay != null) overlay.postInvalidateOnAnimation();
+    }
+
+    private final Paint confettiPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    private void drawConfetti(Canvas c) {
+        if (confetti == null) return;
+        float t = (SystemClock.uptimeMillis() - confettiStart) / 1000f;
+        final float LIFE = 1.5f;
+        if (t > LIFE) { confetti = null; return; }
+        float g = 900 * dp / 2.6f;
+        float fade = t < LIFE - 0.4f ? 1f : (LIFE - t) / 0.4f;   // exit: a quick fade at the end
+        for (float[] p : confetti) {
+            float drag = (float) Math.exp(-1.4f * t);
+            float x = p[0] + p[2] * (1 - drag) / 1.4f;
+            float y = p[1] + p[3] * (1 - drag) / 1.4f + 0.5f * g * t * t * 0.55f;
+            c.save();
+            c.translate(x, y);
+            c.rotate(p[4] + p[5] * t);
+            confettiPaint.setColor(((int) (((int) p[7] >>> 24) * fade) << 24) | ((int) p[7] & 0xFFFFFF));
+            float s = p[6];
+            if (p[8] == 0) c.drawRect(-s, -s * 0.45f, s, s * 0.45f, confettiPaint);
+            else if (p[8] == 1) c.drawCircle(0, 0, s * 0.55f, confettiPaint);
+            else c.drawRoundRect(-s * 0.4f, -s, s * 0.4f, s, s * 0.4f, s * 0.4f, confettiPaint);
+            c.restore();
+        }
+        if (overlay != null) overlay.postInvalidateOnAnimation();
+    }
+
     private void drawResize(Canvas c) {
         if (!resizing) return;
         tpPaint.setStyle(Paint.Style.FILL);
@@ -824,9 +874,16 @@ public class KeyboardView extends View {
     private static final Typeface TF_MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private static final Typeface TF_LIGHT = Typeface.create("sans-serif-light", Typeface.NORMAL);
 
+    /** Key letters: 0 = the theme's own font, then Light, Medium, Bold, Condensed, Serif, Mono, Playful. */
+    public int labelFont = 0;
+    private static final Typeface[] FONTS = {null, TF_LIGHT, TF_MED, Typeface.create("sans-serif", Typeface.BOLD),
+            Typeface.create("sans-serif-condensed", Typeface.NORMAL), Typeface.create("serif", Typeface.NORMAL),
+            Typeface.create("monospace", Typeface.NORMAL), Typeface.create("casual", Typeface.NORMAL)};
+
     private void label(Canvas c, String s, float cx, float cy, float size, int color, boolean bold) {
         boolean premium = gp.pack == 0 && gp.amoled;
-        text.setTypeface(gp.pack == 2 ? (bold ? TF_REG : TF_LIGHT) : gp.pack == 3 ? TF_REG : premium ? (bold ? TF_MED : TF_REG) : TF_MED);
+        text.setTypeface(labelFont > 0 && labelFont < FONTS.length ? FONTS[labelFont]
+                : gp.pack == 2 ? (bold ? TF_REG : TF_LIGHT) : gp.pack == 3 ? TF_REG : premium ? (bold ? TF_MED : TF_REG) : TF_MED);
         if (gp.pack >= 2) text.clearShadowLayer();
         else if (premium && theme.dark) text.setShadowLayer(2.2f * dp, 0, 0.6f * dp, ((color >>> 24) * 0x73 / 255) << 24);
         else if (gp.pack == 1) text.setShadowLayer(6 * dp, 0, 0, ((color >>> 24) * 0xB3 / 255) << 24 | 0x8B5CFF);
@@ -873,6 +930,7 @@ public class KeyboardView extends View {
         }
         if (dropsMoving && overlay != null) overlay.postInvalidateOnAnimation(); else if (!dropsMoving) lastOverlayFrame = 0;
         drawTrail(c);
+        drawConfetti(c);
         if (popupPtr != null && popupPtr.popup) {
             drawPopup(c);
         } else if (!gliding) {
